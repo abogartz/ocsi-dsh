@@ -51,7 +51,9 @@ export async function createCapture(ctx: Context, lifetime: CaptureLifetime,
   let wake: (() => void) | undefined;
   let release = () => {};
   const subscribe = () => ctx.on('session/event', (session, event) => {
-    if (stopped || event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return;
+    // The parent model authors a subagent's "user" prompt, not the user.
+    if (stopped || session.header.origin === 'subagent'
+      || event.type !== 'turn/end' || event.data.reason.kind !== 'completed') return;
     const directory = session.header.cwd;
     if (!directory) { skipped(session.id, 'capture_unavailable'); return; }
     identify(session.id, directory);

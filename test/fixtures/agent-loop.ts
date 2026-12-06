@@ -121,7 +121,7 @@ try {
     assert.equal(ended, 1);
     await steered.dispose();
 
-    // The plugin must join accepted tool-handler work before disposal resolves.
+    // Unload joins memory work, not an unrelated host read that may never finish.
     provider.scripts.set('draining', [call('held-read', 'read', { hold: true }), text('done')]);
     const draining = await make('draining');
     draining.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: query }] }));
@@ -132,7 +132,7 @@ try {
       // Reach the next event-loop iteration while the read remains blocked. No
       // wall-clock drain deadline is used by the adapter or this assertion.
       await new Promise<void>(resolve => setImmediate(resolve));
-      assert.equal(disposed, false, 'disposal must wait for the accepted read');
+      assert.equal(disposed, true, 'an unrelated read must not block unload');
     } finally { readRelease.resolve(); }
     await disposal;
     await draining.agent.whenIdle();

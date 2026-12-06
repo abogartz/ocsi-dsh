@@ -7,8 +7,9 @@ Initial work used dsh tag
 commit `9c2670d3bce5275e0d1610272958121af87787bb`, and the corresponding npm SDK
 packages. Cordis is `4.1.0`.
 
-The memory engine pin is the published npm package `opencode-self-improvement@0.42.0`,
-which includes the experimental public API and the Node-only consumer fix for
+The memory engine pin is the published npm package `opencode-self-improvement@0.42.6`.
+The original registry validation used `0.42.0`, which introduced the public API
+and the Node-only consumer fix for
 [upstream #623](https://github.com/abogartz/opencode-self-improvement/issues/623).
 `assertAdapterApiVersion('0.1.0')` runs before registration or store setup.
 Any change to the engine or host pin requires rerunning native and package tests.
@@ -21,8 +22,8 @@ its declarations. The engine's installed-package suite runs the unchanged
 host/status consumer under both Bun and plain Node, with a Node-only typecheck
 before any native adapter SDK or Bun declarations are installed.
 
-Validation against this pin on Node 24.15.0: `npm run check` passes both
-typechecks and all nine native/package tests; `npm run test:profile` passes
+Original validation against `0.42.0` on Node 24.15.0: `npm run check` passed both
+typechecks and all nine native/package tests; `npm run test:profile` passed
 all twelve installed CLI scenarios across native and PTC execution.
 See the [registry validation record](docs/validation-2026-12-02.md) for the
 fresh-install evidence and the distinction from an existing-profile upgrade.
@@ -37,11 +38,11 @@ The engine handles memory decisions; this adapter supplies identity and delivery
 | Tool registration | `ctx.tools.register` | JSON schemas cloned to lossless plain JSON |
 | Tool execution | native executor's `ToolExecution` | Session required; pre-aborted calls rejected |
 | Identity | `agent.id`, `agent.session.header.cwd`, `ctx.sessions.list()` | No fallback to adapter/process directory for an unknown session |
-| Prompt observation | `agent/inbox/claimed`, joined before context delivery | Only actual user-source text messages; `agent/pre-step` is too late for that request's system assembly |
+| Prompt observation | `agent/inbox/claimed`, joined before context delivery | Only actual user-source text outside subagent sessions; `agent/pre-step` is too late for that request's system assembly |
 | Context | `system-prompt/assemble` | Appends a non-interpolated section; later assembly transforms may change delivery |
-| Evidence | `tools/execute` wrapper | Observes this dispatch result; final-result transformations and native shell metadata need more coverage |
-| Cleanup | Cordis effect disposer | Stops admission, unregisters, joins tracked work, then engine disposal |
-| Capture | Committed successful `turn/end`, host-only session projection, `ctx.llm.prepareCall` | Background; requires verified standard CLI; cancelled on shutdown |
+| Evidence | `tools/execute` wrapper | bash/pwsh require a finite exit code; read/edit/write normalize `file_path`; final-result transformations remain outside this hook |
+| Cleanup | Cordis effect disposer | Stops admission, unregisters, joins adapter work, then engine disposal; unrelated host tools cannot block unload |
+| Capture | Committed successful `turn/end`, host-only session projection, `ctx.llm.prepareCall` | Background; excludes subagent sessions; requires verified standard CLI; cancelled on shutdown |
 | Compaction | `llm/stream` with purpose `compaction`; committed `compaction/end` | Anchors only; requires a native compaction service at activation; non-LLM backends not covered |
 | Usage | Unavailable | Not implemented |
 
@@ -142,8 +143,11 @@ make an inference request.
 
 Assertions cover tool registration, lossless schemas, native dispatch, successful
 gated writes, failed-read grounding rejection, ownerless-call rejection,
-project/global visibility in another session, context injection, and hook/tool
-removal on disposal. These scenarios explicitly disable capture.
+project/global visibility in another session, context injection, shell failure and
+recovery evidence, and hook/tool removal on disposal. Background, promoted,
+signal-only, and non-numeric shell results cannot produce a passing gate. A native
+tool can unload the adapter without waiting on its own execution. These scenarios
+explicitly disable capture.
 
 `test/package.test.ts` packs this adapter, installs the tarball and pinned engine
 into a temporary directory, and repeats that scenario under plain Node. This
@@ -156,9 +160,8 @@ service with a scripted provider. The model requests and tool calls follow dsh's
 normal route. Assertions cover memory tools presented to the model, a gated write
 made by the model, matching memory in the next session's first outgoing request,
 foreign-project isolation, the non-final stopping notification, and disposal
-waiting for an in-flight read. Omitting the adapter's cleanup join was tested as
-a mutation and fails the disposal assertion. The original late prompt hook fails
-the outgoing-request assertion.
+finishing while an unrelated host read remains blocked. Adapter-owned work is
+still joined. The original late prompt hook fails the outgoing-request assertion.
 
 `test/agent-loop.test.ts` also runs a second independent public-API host in another
 process: it reads the dsh-written project memory, confirms foreign-project denial,
@@ -172,7 +175,10 @@ isolation, configured model overrides, a steered final turn, and late facts afte
 turn 40 before and after compaction. It checks a provider exception containing an
 opaque synthetic key against both output streams and persisted evidence. Controlled
 providers exercise timeout, explicit shutdown, ignored cancellation and queued-work
-receipts. A modified published CLI artifact disables capture while keeping tools.
+receipts. A modified published CLI artifact disables capture while keeping tools
+and reports the actual disabled reason. A disposal during startup releases the
+runtime, subagent turns never start extraction, and a guided candidate must be
+grounded by the real read's `file_path`.
 
 `test/projection.test.ts` drives native session log appends to verify stable slots
 across two compactions, synthetic-text exclusion and the immutability of an admitted
@@ -204,6 +210,9 @@ backend. Tests assert a trailing scoped anchor, unchanged system prefix and tool
 schemas, successful retry after a scripted summary failure, no completion receipt
 for failure, one receipt per success, and a prior file detail still present in the
 native checkpoint on the next summarization. A foreign project receives no anchor.
+The README configuration row is applied as an actual profile patch with
+`autoCapture: false`; native and PTC tools must report capture disabled and the
+provider must see no extraction. There are fourteen installed-profile scenarios.
 The profile test is separate from the nine smaller tests because of its larger
 installation; both run in CI.
 
@@ -231,11 +240,11 @@ observations of that provider, not adapter performance thresholds.
    composition or forced-exit persistence.
 4. Add support for further audited dsh releases or a public host lifetime API.
    Custom SDK launchers currently retain manual tools/context only.
-5. Add tool-result delivery/observation, shell failure
-   evidence, and usage receipts where dsh supplies the necessary guarantees.
-6. Settle adapter publication and long-term ownership in upstream #641. The engine
-   is now a registry pin; in-place profile upgrades and mixed-engine-version store
-   compatibility still need separate validation before claiming an upgrade path.
+5. Add tool-result delivery/observation and usage receipts where dsh supplies the
+   necessary guarantees.
+6. Validate in-place profile upgrades and mixed-engine-version store compatibility
+   before claiming an upgrade path. Publication and ownership were settled in
+   upstream #641; the engine remains an exact registry pin.
 
 This repository establishes a place to do that work. It does not claim those
 remaining behaviors are implemented or that the public API is stable.

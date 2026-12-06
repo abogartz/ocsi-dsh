@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { Context } from '@deepseek-ai/cordis';
@@ -90,7 +90,47 @@ async function run() {
     const status = await invoke(first, 'memory_status', {});
     assert.match(status, /capture/i);
     assert.match(status, /dsh automatic capture: DISABLED by configuration/);
-    await fiber.dispose();
+    const evidence = () => readdirSync(join(root, 'memory', 'evidence'))
+      .filter(f => f.endsWith('.logfmt'))
+      .map(f => readFileSync(join(root, 'memory', 'evidence', f), 'utf8')).join('\n');
+    ctx.tools.register({ name: 'edit', description: 'Scripted file edit', parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: String(value) }] },
+      async execute() { return 'file updated'; },
+    });
+    for (const shell of ['bash', 'pwsh']) {
+      ctx.tools.register({ name: shell, description: 'Scripted native shell result', parameters: { type: 'object' },
+        output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'started job' }] },
+        async execute(args) { return args; },
+      });
+      const cases = [
+        { kind: 'background', jobId: 'job-1' },
+        { kind: 'promoted', jobId: 'job-2', timeoutMs: 120000 },
+        { kind: 'foreground', exitCode: null, signal: 'SIGKILL' },
+        { kind: 'foreground', exitCode: '0' },
+        { kind: 'foreground', exitCode: 0 },
+        { kind: 'foreground', exitCode: 1 },
+      ];
+      for (const [index, result] of cases.entries()) {
+        const recoveries = () => (evidence().match(/ev=t4_learning\b/g) ?? []).length;
+        const before = recoveries();
+        const who = agent(`${shell}-gate-${index}`, directory);
+        await invoke(who, shell, { command: 'npm test', exitCode: 1 });
+        await invoke(who, 'edit', { file_path: 'src/invoice.ts' });
+        await invoke(who, shell, { command: 'npm test', ...result });
+        const log = evidence().split('\n').filter(l => `${l} `.includes(`sid=${who.id} `));
+        const statuses = log.filter(l => l.startsWith('ev=gate_check '))
+          .map(l => /status=(\w+)/.exec(l)?.[1]);
+        assert.deepEqual(statuses, typeof result.exitCode === 'number'
+          ? ['FAIL', result.exitCode === 0 ? 'PASS' : 'FAIL'] : ['FAIL'], `${shell}: ${JSON.stringify(result)}`);
+        assert.equal(recoveries() - before, result.exitCode === 0 ? 1 : 0);
+      }
+    }
+    // A host tool can unload the adapter without waiting for its own completion.
+    ctx.tools.register({ name: 'unload-memory', description: 'Unload the plugin', parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: String(value) }] },
+      async execute() { await fiber.dispose(); return 'unloaded'; },
+    });
+    assert.equal(await invoke(first, 'unload-memory', {}), 'unloaded');
     assert.equal(ctx.tools.schemas().filter(t => t.name.startsWith('memory_')).length, 0);
     assert.equal((await ctx.systemPrompt.assemble({ scope: second })).sections.some(s => s.text.includes(fact)), false);
   } finally {

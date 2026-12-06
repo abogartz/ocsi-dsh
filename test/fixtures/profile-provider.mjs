@@ -87,8 +87,8 @@ export function apply(ctx, config) {
       record('foreign_isolated');
     }
     if (calls++ === 0 && config.scenario !== 'foreign') {
-      const name = config.scenario === 'recall' ? 'memory_recall' : 'read';
-      const args = name === 'read' ? { file_path: 'README.md' } : { query: 'azurite pnpm', max: 20 };
+      const name = config.scenario === 'opt-out' ? 'memory_status' : config.scenario === 'recall' ? 'memory_recall' : 'read';
+      const args = name === 'read' ? { file_path: 'README.md' } : name === 'memory_status' ? {} : { query: 'azurite pnpm', max: 20 };
       const call = { type: 'tool-call', id: 'profile-tool-call', name: config.mode === 'ptc' ? 'run_code' : name,
         arguments: JSON.stringify(config.mode === 'ptc'
           ? { description: 'Check project convention', code: `return await tools.${name}(${JSON.stringify(args)})` } : args) };
@@ -98,7 +98,10 @@ export function apply(ctx, config) {
       yield { type: 'finish', reason: { kind: 'tool-calls' } };
       return;
     }
-    if (config.scenario !== 'foreign') {
+    if (config.scenario === 'opt-out') {
+      assert.match(JSON.stringify(request.messages.filter(m => m.role === 'tool')), /DISABLED by configuration/);
+      record('capture_opt_out_verified');
+    } else if (config.scenario !== 'foreign') {
       assert.ok(JSON.stringify(request.messages.filter(m => m.role === 'tool')).includes(fact), 'real tool result must contain the fact');
       record(config.scenario === 'recall' ? 'recalled_via_tool' : 'read_grounded');
     }
