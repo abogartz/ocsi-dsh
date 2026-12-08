@@ -1,0 +1,31 @@
+name: Fan-out receiver
+
+# Subscriber side of the core -> adapter event bus (SNS/SQS style).
+# Core publishes a repository_dispatch event; this workflow acknowledges it.
+# The "got the message, boss!" line is the delivery proof. Later this is where
+# the engine-pin bump / E2E / PR payload runs (see the extraction plan, phase 6).
+
+on:
+  repository_dispatch:
+    types: [ocsi-engine-event]
+
+permissions:
+  contents: read
+
+jobs:
+  ack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Acknowledge engine event
+        env:
+          EVENT_TYPE: ${{ github.event.action }}
+          PAYLOAD: ${{ toJson(github.event.client_payload) }}
+          SENDER: ${{ github.event.sender.login }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          echo "got the message, boss!"
+          echo "repo=$REPO ref=$REF sha=$SHA"
+          echo "event_type=$EVENT_TYPE sender=$SENDER"
+          echo "payload=$PAYLOAD"
