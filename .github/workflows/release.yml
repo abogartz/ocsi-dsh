@@ -19,11 +19,12 @@ name: Release
 # this workflow on Conventional Commits to main. Until the package exists on
 # npm, the job skips semantic-release (gate below), so pushes stay green.
 #
-# The engine mints a dedicated GitHub App token for release pushes because its
-# main-branch ruleset refuses the default token (GH013). This repo has no
-# ruleset, so pushes use the default token; converge on the App pattern if
-# branch protection is ever added (it would fail loudly with GH013, not
-# silently).
+# Release writes (the version-bump push, the tag, the GitHub Release) use a
+# short-lived ocsi-triager installation token minted below: the Main ruleset
+# requires PRs and lists the triager App as a bypass actor, so the default
+# GITHUB_TOKEN would be refused (GH013). The engine does the same with a
+# dedicated release App. Secrets: TRIAGER_APP_PRIVATE_KEY; variable:
+# TRIAGER_APP_ID. npm publishing stays OIDC — no token anywhere.
 
 on:
   push:
@@ -48,9 +49,7 @@ jobs:
     # and the npm trusted publisher is configured for the workflow file alone.
     # Adding one silently breaks the next publish until npm is reconfigured.
     permissions:
-      contents: write # version-bump commit + tag, via the default token
-      issues: write # semantic-release GitHub release and comments
-      pull-requests: write # semantic-release PR comments
+      contents: read # checkout only; release writes use the triager App token below
       id-token: write # npm Trusted Publishing (OIDC) + provenance
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -93,7 +92,27 @@ jobs:
         name: Nothing to release yet
         run: echo "Skipping semantic-release until ocsi-dsh exists on npm (see the notice above)."
 
+      # Short-lived (1 h) installation token for the ocsi-triager App — the
+      # actor the Main ruleset bypasses for. `owner` is load-bearing: without
+      # it the action's default path mints the token scoped to the current
+      # repository (it passes repositoryNames to the mint call — measured
+      # while wiring the fan-out publisher). Keep it set.
+      - name: Mint triager-App token
+        id: app-token
+        if: steps.npm-status.outputs.published == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ vars.TRIAGER_APP_ID }}
+          private-key: ${{ secrets.TRIAGER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
       - if: steps.npm-status.outputs.published == 'true'
         run: npx semantic-release
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          # semantic-release uses the triager App token for the version-bump
+          # push, the tag, the GitHub Release, and PR/issue comments. npm
+          # publishing stays OIDC.
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
