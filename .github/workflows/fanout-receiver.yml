@@ -1,9 +1,26 @@
 name: Fan-out receiver
 
 # Subscriber side of the core -> adapter event bus (SNS/SQS style).
-# Core publishes a repository_dispatch event; this workflow acknowledges it.
-# The "got the message, boss!" line is the delivery proof. Later this is where
-# the engine-pin bump / E2E / PR payload runs (see the extraction plan, phase 6).
+# Core publishes a repository_dispatch event; this workflow (1) acknowledges
+# it — the "got the message, boss!" line marks delivery in the run log — and
+# (2) runs the engine-pin bump: when the event's engine_version is newer than
+# this repo's pin, scripts/fanout-receiver.mjs bumps every version ref,
+# verifies the bump compiles, opens or refreshes a bump PR, and enables
+# auto-merge. When the PR's required checks pass, GitHub merges it and
+# semantic-release cuts a patch for this adapter — routine bumps need no
+# human. Failures are filed as issues; the run stays green.
+#
+# The publisher is fire-and-forget and never waits on this run, but the run
+# still stays green on handled outcomes: every handled path exits 0 and
+# failures are tracked as issues. A red run means something broke that could
+# not even file an issue — GitHub's default notifications email the owner.
+#
+# Auth: the bump pushes and opens its PR on a short-lived ocsi-triager
+# installation token — the same mint pattern as the core's
+# fanout-publish.yml. A GITHUB_TOKEN push never triggers workflows, so a PR
+# built on one would never receive the required checks, and this repo's
+# ruleset would refuse the merge.
+# Secrets: TRIAGER_APP_PRIVATE_KEY; variable: TRIAGER_APP_ID.
 
 on:
   repository_dispatch:
@@ -12,8 +29,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: fanout-receiver
+  cancel-in-progress: false
+
 jobs:
-  ack:
+  receive:
     runs-on: ubuntu-latest
     steps:
       - name: Acknowledge engine event
@@ -29,3 +50,27 @@ jobs:
           echo "repo=$REPO ref=$REF sha=$SHA"
           echo "event_type=$EVENT_TYPE sender=$SENDER"
           echo "payload=$PAYLOAD"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Mint triager-App token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ vars.TRIAGER_APP_ID }}
+          private-key: ${{ secrets.TRIAGER_APP_PRIVATE_KEY }}
+          # owner is load-bearing: without it the action mints scoped to this
+          # repo only. The installation is account-level, so owner-scoping
+          # keeps the pattern identical to the core publisher's.
+          owner: ${{ github.repository_owner }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Bump the engine pin when the event is newer
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ENGINE_VERSION: ${{ github.event.client_payload.engine_version }}
+          ENGINE_NOTE: ${{ toJson(github.event.client_payload) }}
+          REPO: ${{ github.repository }}
+        run: node scripts/fanout-receiver.mjs
