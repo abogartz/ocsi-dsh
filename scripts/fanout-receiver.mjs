@@ -64,14 +64,17 @@ function compare(a, b) {
 }
 
 function fileIssue(title, body) {
-  // Replays after a failure should not stack duplicate issues.
-  const openTitles = JSON.parse(
-    sh("gh", [
-      "api",
-      `repos/${REPO}/issues?state=open&per_page=100`,
-      "--jq", ".[].title",
-    ]),
-  ).split("\n");
+  // Replays after a failure should not stack duplicate issues. Note:
+  // gh --jq prints NOTHING for an empty result set (not "[]"), so compare
+  // raw lines instead of parsing JSON.
+  const openTitles = sh("gh", [
+    "api",
+    `repos/${REPO}/issues?state=open&per_page=100`,
+    "--jq", ".[].title",
+  ])
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
   if (openTitles.includes(title)) {
     console.log(`issue "${title}" already open — not filing a duplicate`);
     return;
@@ -203,9 +206,21 @@ try {
     ...(docFiles.length ? docFiles : []),
   ]);
   sh("git", ["commit", "-m", `fix: bump engine to ${version}`]);
-  // The runner's preconfigured git credential holds the read-only
-  // GITHUB_TOKEN and GH_TOKEN only steers `gh`; push against an explicit
-  // URL so the triager token is what authenticates.
+  // The runner preconfigures http.https://github.com/.extraheader with a
+  // Bearer header carrying the read-only GITHUB_TOKEN, and that extraheader
+  // OUTRANKS credentials embedded in the push URL — a URL-authenticated push
+  // still arrives as github-actions[bot] and gets denied. Clear the header
+  // first, then authenticate against an explicit URL so the triager token is
+  // what GitHub sees.
+  try {
+    sh("git", [
+      "config",
+      "--unset-all",
+      "http.https://github.com/.extraheader",
+    ]);
+  } catch {
+    // Not set (e.g. local runs) — nothing to clear.
+  }
   sh("git", [
     "push",
     "--force",
