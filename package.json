@@ -4,7 +4,10 @@
   "type": "module",
   "description": "External dsh adapter for opencode-self-improvement",
   "license": "MIT",
-  "repository": "github:abogartz/ocsi-dsh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abogartz/ocsi-dsh.git"
+  },
   "keywords": [
     "dsh-plugin",
     "memory"
