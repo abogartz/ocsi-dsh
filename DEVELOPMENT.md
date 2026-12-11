@@ -7,7 +7,7 @@ Initial work used dsh tag
 commit `9c2670d3bce5275e0d1610272958121af87787bb`, and the corresponding npm SDK
 packages. Cordis is `4.1.0`.
 
-The memory engine pin is the published npm package `opencode-self-improvement@0.51.0`;
+The memory engine pin is the published npm package `opencode-self-improvement@0.51.1`;
 the pin line began at `0.42.0`, which includes the experimental public API and the
 Node-only consumer fix for
 [upstream #623](https://github.com/abogartz/opencode-self-improvement/issues/623).
