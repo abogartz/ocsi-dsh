@@ -30,7 +30,7 @@ adapter's implementation is imported or copied.
 Install into a dsh profile together with the exact tested engine peer:
 
 ```sh
-dsh plugin add opencode-self-improvement@0.50.1 ocsi-dsh
+dsh plugin add opencode-self-improvement@0.51.0 ocsi-dsh
 ```
 
 Keep the engine version in step with this adapter's `peerDependencies`; bump
@@ -63,7 +63,7 @@ a running session.
 | --- | --- |
 | dsh and its SDK packages | `0.2.2-rc.5` |
 | Cordis | `4.1.0` |
-| Engine | npm `opencode-self-improvement@0.50.1` |
+| Engine | npm `opencode-self-improvement@0.51.0` |
 | Adapter API | exact `0.1.0` |
 | Node | dsh requires `>=24.9.0`; tested with `24.15.0` |
 
