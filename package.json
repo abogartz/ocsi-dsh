@@ -52,7 +52,7 @@
     "@deepseek-ai/dsh-session-projection": "0.2.2-rc.5",
     "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
-    "opencode-self-improvement": "0.51.1"
+    "opencode-self-improvement": "0.51.2"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-compaction": {
@@ -73,7 +73,7 @@
     "@semantic-release/git": "^11.0.1",
     "@types/node": "24.10.1",
     "esbuild": "0.27.0",
-    "opencode-self-improvement": "0.51.1",
+    "opencode-self-improvement": "0.51.2",
     "semantic-release": "^25.0.9",
     "typescript": "7.0.2"
   },
