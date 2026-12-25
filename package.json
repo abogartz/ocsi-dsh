@@ -1,6 +1,6 @@
 {
   "name": "ocsi-dsh",
-  "version": "0.0.37",
+  "version": "0.0.38",
   "type": "module",
   "description": "External dsh adapter for opencode-self-improvement",
   "license": "MIT",
