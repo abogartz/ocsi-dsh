@@ -122,6 +122,10 @@ try {
     assert.match(evidence(), /auto_capture_disabled.*unverified_host_lifetime/);
   } else {
     const fiber = ctx.plugin(plugin, { directory: project, options: { autoCapture: true,
+      captureOptions: {
+        'scripted/conversation-model': { temperature: 0.35 },
+        'scripted/reasoning-model': { temperature: 0.6, reasoning_effort: 'low' },
+      },
       ...(process.env.DSH_CAPTURE_TIMEOUT_TEST ? { captureRequestTimeoutMs: 1_000 } : {}),
       ...(process.env.DSH_CAPTURE_SAMPLING_TEST
         ? { generateOverrides: { options: { temperature: 0, reasoning_effort: 'none' } } } : {}) } });
@@ -190,6 +194,9 @@ try {
       assert.match(JSON.stringify(request.messages), /FINAL_STEERED_DETAIL/);
       assert.equal(request.model, 'conversation-model');
       assert.equal(request.provider, 'scripted');
+      assert.equal(request.temperature, 0.35);
+      const primary = provider.requests.filter(r => r.purpose !== 'osi-memory-capture');
+      assert.ok(primary.length > 0 && primary.every(r => r.temperature === undefined));
       const done = receipt(lines => /ev=auto_capture_finish\b/.test(lines));
       // Pause the actual filesystem publication after the answer, before persistence.
       // This exercises the real engine's cleanup join without private engine imports.
@@ -227,7 +234,11 @@ try {
       assert.ok(provider.requests.at(-1)!.messages.some(m => m.role === 'system' && JSON.stringify(m).includes(fact)));
       await readerFiber.dispose();
 
-      const override = ctx.plugin(plugin, { directory: project, options: { captureModel: 'lightweight/cheap-model' } });
+      const override = ctx.plugin(plugin, { directory: project, options: {
+        captureModel: 'lightweight/cheap-model',
+        captureOptions: { 'lightweight/cheap-model': { temperature: 0.7 } },
+        generateOverrides: { options: { temperature: 0 } },
+      } });
       await override;
       const before = finishes();
       const errored = receipt(lines => (lines.match(/ev=auto_capture_finish\b/g) ?? []).length > before);
@@ -236,6 +247,7 @@ try {
       const failed = provider.requests.filter(r => r.purpose).at(-1)!;
       assert.equal(failed.provider, 'lightweight');
       assert.equal(failed.model, 'cheap-model');
+      assert.equal(failed.temperature, undefined);
       assert.ok(!evidence().includes(opaque));
       for (const id of ['long-original', 'long-compacted']) {
         const completed = finishes();

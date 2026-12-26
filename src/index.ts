@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-session';
 import type { MemoryHost, LifecycleHandlers, MemorySetupOptions } from 'opencode-self-improvement/host';
 import { tsImport } from 'tsx/esm/api';
 import { installedLifetime } from './lifetime.js';
-import { createCapture } from './capture.js';
+import { createCapture, parseCaptureOptions } from './capture.js';
 import { registerCompaction } from './compaction.js';
 
 export const name = 'ocsi-dsh';
@@ -48,7 +48,8 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     if (lifetime) {
       capture = await createCapture(ctx, lifetime,
         (sessionID, directory) => handlers?.identity({ sessionID, directory }),
-        (sessionID, reason) => engine.reportCaptureSkipped('dsh', sessionID, reason));
+        (sessionID, reason) => engine.reportCaptureSkipped('dsh', sessionID, reason),
+        config.options?.captureModel === undefined ? parseCaptureOptions(config.options?.captureOptions) : undefined);
     } else {
       unverified = true;
       // Record the decision even if subsequent engine setup fails. Persistence

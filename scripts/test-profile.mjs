@@ -78,7 +78,10 @@ try {
         { id: 'llm-pi-ai', config: { providers: { 'profile-test': { api: 'openai-completions', baseURL: 'http://127.0.0.1:1/v1',
           models: [{ id: 'scripted', contextWindow: 262144, maxTokens: 4096 }] } } } },
         { id: 'agent-default-model', config: { provider: 'profile-test', model: 'scripted' } },
-        { id: 'osi-memory', config: { options: { autoCapture: scenario === 'capture' || scenario === 'shutdown' } } },
+        { id: 'osi-memory', config: { options: {
+          autoCapture: scenario === 'capture' || scenario === 'shutdown',
+          captureOptions: { 'profile-test/scripted': { temperature: 0.35 } },
+        } } },
         ...(mode === 'ptc' ? [{ id: 'tool-executor-native', disabled: true }, { id: 'tool-executor-ptc', disabled: false },
           { id: 'tool-fs', config: { applyPatch: false } }] : []),
         { insert: [{ id: 'profile-test-provider', name: pathToFileURL(join(repo, 'test/fixtures/profile-provider.mjs')).href,

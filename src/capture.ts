@@ -17,30 +17,53 @@ const stateSchema = z.object({
 type State = z.infer<typeof stateSchema>;
 type Snapshot = { sessionID: string; directory: string; transcript: CaptureTranscript; model: SessionModelRef | null };
 
-// The core rides the capture sampling lock as semantic intent; dsh effort
-// ids are adapter-owned opaque values, so the only provider knowledge
-// visible here is what the model advertises. Match an advertised effort by
-// id, then name; anything the route cannot express is ignored — capture
-// never fails over a sampling field it cannot carry.
-const THINKING_EFFORT_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  // The core knob's no-thinking wire spelling is "none".
-  off: ['off', 'none'],
-};
+// Effort IDs belong to the provider. DSH rejects unadvertised values.
 function withThinking(proposed: Readonly<LlmCallControls>, info: LlmResolvedModelInfo,
   thinking: string): LlmCallControls {
   const efforts = info.reasoning?.efforts;
   if (!efforts) return { ...proposed };
   const wanted = thinking.toLowerCase();
-  const names = THINKING_EFFORT_ALIASES[wanted] ?? [wanted];
+  const names = wanted === 'off' || wanted === 'none' ? ['off', 'none'] : [wanted];
   const effort = efforts.find(e => names.includes(e.id.toLowerCase()))
     ?? efforts.find(e => names.includes(e.name.toLowerCase()));
   return effort ? { ...proposed, reasoningEffort: effort.id } : { ...proposed };
 }
 
+type Sampling = { temperature?: number; reasoning_effort?: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function parseCaptureOptions(raw: unknown): ReadonlyMap<string, Sampling> {
+  const entries = new Map<string, Sampling>();
+  if (raw === undefined) return entries;
+  let invalid = !isRecord(raw);
+  for (const [ref, fields] of Object.entries(isRecord(raw) ? raw : {})) {
+    const slash = ref.indexOf('/');
+    const provider = ref.slice(0, slash);
+    const model = ref.slice(slash + 1);
+    if (slash < 1 || !model || provider.trim() !== provider || model.trim() !== model || !isRecord(fields)) {
+      invalid = true;
+      continue;
+    }
+    const sampling: Sampling = {};
+    const { temperature, reasoning_effort } = fields;
+    if (typeof temperature === 'number' && Number.isFinite(temperature)) sampling.temperature = temperature;
+    else if (temperature !== undefined) invalid = true;
+    if (typeof reasoning_effort === 'string' && reasoning_effort.trim()) sampling.reasoning_effort = reasoning_effort;
+    else if (reasoning_effort !== undefined) invalid = true;
+    if (Object.keys(sampling).length) entries.set(ref, sampling);
+  }
+  if (invalid) console.warn('[ocsi-dsh] Invalid captureOptions entries ignored. Expected provider/model keys and sampling objects.');
+  return entries;
+}
+
 /** Own only host translation. Selection, cooldowns, redaction and gates are core policy. */
 export async function createCapture(ctx: Context, lifetime: CaptureLifetime,
   identify: (sessionID: string, directory: string) => void,
-  skipped: (sessionID: string, reason: CaptureSkipReason) => void) {
+  skipped: (sessionID: string, reason: CaptureSkipReason) => void,
+  captureOptions?: ReadonlyMap<string, Sampling>) {
   const projection = await ctx.sessionProjections.register({
     key: 'osiCapture', stateVersion: 1, stateSchema,
     init: (): State => ({ model: null, messages: [] }),
@@ -126,13 +149,13 @@ export async function createCapture(ctx: Context, lifetime: CaptureLifetime,
         signal.throwIfAborted();
         // Native preparation freezes provider registration/defaults and owns
         // authentication. No keys, ambient messages or tools enter this call.
-        // The sampling lock, when core rides one, enters through the prepared
-        // call's controls: dsh rejects config drift after preparation, and
-        // route defaults materialize only for omitted fields, so an expressed
-        // value beats the route default on the wire. Knob absent: identical.
+        // Resolve each field before preparation. DSH freezes the call and
+        // supplies route defaults only for controls we leave unset.
+        const entry = captureOptions?.get(`${model.providerID}/${model.id}`);
+        const temperature = options?.temp ?? entry?.temperature;
+        const thinking = options?.thinking ?? entry?.reasoning_effort;
         const controls: LlmCallControls = {};
-        if (options?.temp !== undefined) controls.temperature = options.temp;
-        const thinking = options?.thinking;
+        if (temperature !== undefined) controls.temperature = temperature;
         const call = await ctx.llm.prepareCall({ provider: model.providerID, model: model.id, ...controls },
           signal, thinking === undefined ? undefined : (proposed, info) => withThinking(proposed, info, thinking));
         signal.throwIfAborted();

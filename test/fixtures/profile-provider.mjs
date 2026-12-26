@@ -47,6 +47,7 @@ export function apply(ctx, config) {
       return;
     }
     if (request.purpose === 'osi-memory-capture') {
+      assert.equal(request.temperature, 0.35);
       assert.equal(request.tools, undefined);
       assert.equal(request.system, undefined);
       assert.equal(request.messages.length, 1);
