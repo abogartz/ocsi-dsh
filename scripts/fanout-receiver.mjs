@@ -85,6 +85,10 @@ function fileIssue(title, body) {
       "-X", "POST",
       "-f", `title=${title}`,
       "-f", `body=${sanitize(body)}`,
+      // Dispatch looper's pr-autofix flow right away: the failure ticket
+      // needs no human label first. The flow's triage step still gates on
+      // spec completeness. Requires the label to exist in this repo.
+      "-F", "labels[]=looper:ready",
     ]),
   );
   console.log(`tracked as ${issue.html_url}`);
