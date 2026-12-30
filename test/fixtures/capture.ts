@@ -239,8 +239,11 @@ try {
       assert.equal(failed.model, 'cheap-model');
       assert.ok(!evidence().includes(opaque));
       for (const id of ['long-original', 'long-compacted']) {
-        const completed = finishes();
-        const late = receipt(lines => (lines.match(/ev=auto_capture_finish\b/g) ?? []).length > completed);
+        // A refused pass records its finish receipt after the refusal, so a
+        // global finish count can resolve on that stray line before this
+        // session's own capture reaches the provider. Wait for this
+        // session's finish receipt only.
+        const late = receipt(lines => new RegExp(`ev=auto_capture_finish\\b[^\\n]*session=${id}\\b`).test(lines));
         await send(id, 'LATE_USER_FACT_46: Always use pnpm when maintaining repository scripts.');
         await late;
         assert.ok(provider.requests.some(r => r.sessionId === id && r.purpose));
