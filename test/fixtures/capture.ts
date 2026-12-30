@@ -12,7 +12,7 @@ import Projections from '@deepseek-ai/dsh-session-projection';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools from '@deepseek-ai/dsh-tools';
 import * as Executor from '@deepseek-ai/dsh-tool-executor-native';
-import Llm, { LlmAdapter, createUserMessage, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm';
+import Llm, { LlmAdapter, LlmError, createUserMessage, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm';
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
 
 const root = process.env.DSH_ADAPTER_TEST_ROOT!;
@@ -76,6 +76,7 @@ class Provider extends LlmAdapter {
         assert.ok(!JSON.stringify(options.messages).includes('SYNTHETIC_COMPACTION_SUMMARY'));
       }
       if (options.sessionId === 'provider-error') throw new Error(`Credential rejected: ${opaque}`);
+      if (options.sessionId === 'provider-refused') throw new LlmError(`Credential rejected: ${opaque}`, 'AUTH', { status: 401 });
       const hold = held.get(String(options.sessionId));
       if (hold) { hold.entered.resolve(options); await hold.release.promise; }
       // Deliberately ignores cancellation; adapter/core must refuse the late answer.
@@ -229,21 +230,25 @@ try {
 
       const override = ctx.plugin(plugin, { directory: project, options: { captureModel: 'lightweight/cheap-model' } });
       await override;
-      // Engine 0.59 records a refused provider call as its classified refusal
-      // reason only; the provider message never reaches evidence.
-      const errored = receipt(lines => /ev=auto_capture_refused\b[^\n]*session=provider-error\b/.test(lines));
-      await send('provider-error');
-      assert.match(await errored, /ev=auto_capture_refused\b[^\n]*session=provider-error[^\n]*reason=\S+/);
-      const failed = provider.requests.filter(r => r.purpose).at(-1)!;
-      assert.equal(failed.provider, 'lightweight');
-      assert.equal(failed.model, 'cheap-model');
+      // A coded refusal reaches evidence under its own reason. A plain error stays generic.
+      for (const [id, reason] of [['provider-error', 'capture_threw'], ['provider-refused', 'auth_failed']]) {
+        const own = (lines: string) => lines.split('\n').filter(line => new RegExp(`(?:^| )session=${id}(?: |$)`).test(line));
+        const settled = receipt(lines => own(lines).some(line => line.startsWith('ev=auto_capture_finish ')));
+        await send(id);
+        const receipts = own(await settled);
+        for (const event of ['auto_capture_refused', 'auto_capture_finish']) {
+          assert.ok(receipts.some(line => line.startsWith(`ev=${event} `) && new RegExp(` reason=${reason}(?: |$)`).test(line)),
+            `expected ${event} with reason=${reason} for ${id}`);
+        }
+        const failed = provider.requests.find(r => r.sessionId === id && r.purpose === 'osi-memory-capture');
+        assert.ok(failed, `expected a capture request for ${id}`);
+        assert.equal(failed.provider, 'lightweight');
+        assert.equal(failed.model, 'cheap-model');
+      }
       assert.ok(!evidence().includes(opaque));
       for (const id of ['long-original', 'long-compacted']) {
-        // A refused pass records its finish receipt after the refusal, so a
-        // global finish count can resolve on that stray line before this
-        // session's own capture reaches the provider. Wait for this
-        // session's finish receipt only.
-        const late = receipt(lines => new RegExp(`ev=auto_capture_finish\\b[^\\n]*session=${id}\\b`).test(lines));
+        const completed = finishes();
+        const late = receipt(lines => (lines.match(/ev=auto_capture_finish\b/g) ?? []).length > completed);
         await send(id, 'LATE_USER_FACT_46: Always use pnpm when maintaining repository scripts.');
         await late;
         assert.ok(provider.requests.some(r => r.sessionId === id && r.purpose));

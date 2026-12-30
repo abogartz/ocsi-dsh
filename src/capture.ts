@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis';
-import { joinAssistantStreamText } from '@deepseek-ai/dsh-llm';
+import { LlmError, joinAssistantStreamText } from '@deepseek-ai/dsh-llm';
 import type { LlmCallControls, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import type {} from '@deepseek-ai/dsh-session-projection';
@@ -36,6 +36,26 @@ function withThinking(proposed: Readonly<LlmCallControls>, info: LlmResolvedMode
     ?? efforts.find(e => names.includes(e.name.toLowerCase()));
   return effort ? { ...proposed, reasoningEffort: effort.id } : { ...proposed };
 }
+
+// The engine sorts provider refusals by error message. Give it a fixed phrase
+// for dsh's stable failure code, never the provider's own text. Every other
+// failure stays generic, because a match can suspend capture for the session.
+// That includes missing keys and sign-ins: dsh reads them again per request, so
+// the same model can recover.
+const REFUSALS: ReadonlyMap<string, string> = new Map([
+  ['QUOTA', 'quota exhausted'],
+  ['ACCOUNT_QUOTA', 'quota exhausted'],
+  ['AUTH', 'authentication failed'],
+  ['UNKNOWN_MODEL', 'model unavailable'],
+  ['MODEL_UNSUPPORTED', 'model unavailable'],
+  ['RATE_LIMIT', 'rate limited'],
+]);
+
+// dsh uses AUTH for every 403, which can also mean one blocked prompt or too
+// many requests at once. Its pi-ai provider keeps the status only in the text:
+// a leading status wins, otherwise it looks for one anywhere. Read it that way.
+const forbidden = ({ failure, message }: LlmError) => failure.status === 403
+  || /\b403\b/.test(/^[45]\d\d\b/.exec(message)?.[0] ?? message);
 
 /** Own only host translation. Selection, cooldowns, redaction and gates are core policy. */
 export async function createCapture(ctx: Context, lifetime: CaptureLifetime,
@@ -144,6 +164,7 @@ export async function createCapture(ctx: Context, lifetime: CaptureLifetime,
           if (complete) throw new Error('Invalid capture stream');
           if (chunk.type === 'text-delta') parts.push(chunk.text);
           if (chunk.type === 'finish') {
+            if (chunk.reason.kind === 'error') throw LlmError.fromFailure(chunk.reason.failure);
             if (chunk.reason.kind !== 'stop') throw new Error('Incomplete capture response');
             complete = true;
           }
@@ -151,10 +172,12 @@ export async function createCapture(ctx: Context, lifetime: CaptureLifetime,
         if (!complete) throw new Error('Incomplete capture response');
         signal.throwIfAborted();
         return parts.join('');
-      } catch {
+      } catch (error) {
         // Provider messages can echo opaque credentials. Never forward them,
         // even as Error.cause, to core evidence or console rendering.
-        throw new Error(signal.aborted ? 'Capture request cancelled' : 'Capture provider request failed');
+        if (signal.aborted) throw new Error('Capture request cancelled');
+        const refusal = error instanceof LlmError && !forbidden(error) ? REFUSALS.get(error.code) : undefined;
+        throw new Error(`Capture provider request failed${refusal ? `: ${refusal}` : ''}`);
       }
     },
   };
