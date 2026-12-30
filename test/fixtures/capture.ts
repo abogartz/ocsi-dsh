@@ -229,10 +229,12 @@ try {
 
       const override = ctx.plugin(plugin, { directory: project, options: { captureModel: 'lightweight/cheap-model' } });
       await override;
-      const before = finishes();
-      const errored = receipt(lines => (lines.match(/ev=auto_capture_finish\b/g) ?? []).length > before);
+      // The engine records a provider failure as its refusal bucket only — the
+      // provider message never reaches evidence — so the receipt waits for this
+      // session's refusal line, not a finish count an earlier pass can satisfy.
+      const errored = receipt(lines => /ev=auto_capture_refused\b[^\n]*session=provider-error\b/.test(lines));
       await send('provider-error');
-      assert.match(await errored, /Capture provider request failed/);
+      assert.match(await errored, /ev=auto_capture_refused\b[^\n]*session=provider-error[^\n]*reason=capture_threw\b/);
       const failed = provider.requests.filter(r => r.purpose).at(-1)!;
       assert.equal(failed.provider, 'lightweight');
       assert.equal(failed.model, 'cheap-model');
