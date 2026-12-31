@@ -1,11 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, unlinkSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, unlinkSync, renameSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { cliFixture } from './helpers/cli.js';
+
+const VERSION_DECLARATION = /ADAPTER_API_VERSION\w* = "0\.1\.0"/;
+
+/** Locate the file that declares the version inside the engine artifact this runtime actually loads. */
+function resolveVersionDeclaration(engine: string): string {
+  const manifest = JSON.parse(readFileSync(join(engine, 'package.json'), 'utf8'));
+  const host = manifest.exports['./host'];
+  const entry = typeof host === 'string' ? host : host.node ?? host.default;
+  assert.equal(typeof entry, 'string', 'the installed engine must expose a ./host entry');
+  const seen = new Set<string>();
+  const pending = [resolve(engine, entry)];
+  while (pending.length) {
+    const file = pending.pop()!;
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    const text = readFileSync(file, 'utf8');
+    if (VERSION_DECLARATION.test(text)) return file;
+    for (const match of text.matchAll(/(?:^|[\s;])(?:export|import)\b[^;]*?from\s*["'](\.[^"']+)["']/g)) {
+      pending.push(resolve(dirname(file), match[1]));
+    }
+  }
+  throw new Error(`no module in ${engine} declares the adapter API version`);
+}
 
 test('packed adapter installs outside checkout and runs under plain Node', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-package-'));
@@ -78,12 +101,12 @@ test('packed adapter installs outside checkout and runs under plain Node', async
     });
     // Deliberate fault in this disposable installed artifact, not a mock guard.
     // Replace the file to avoid modifying any package-manager hardlinked cache.
-    const versionFile = join(installedEngine, 'src/host/api-version.ts');
+    const versionFile = resolveVersionDeclaration(installedEngine);
     const original = readFileSync(versionFile, 'utf8');
     const replaceVersion = (value: string) => { unlinkSync(versionFile); writeFileSync(versionFile, value); };
     try {
       for (const version of ['0.0.9', '0.1.1', '0.2.0']) {
-        const changed = original.replace('ADAPTER_API_VERSION = "0.1.0"', `ADAPTER_API_VERSION = "${version}"`);
+        const changed = original.replace(/(ADAPTER_API_VERSION\w* = )"0\.1\.0"/, `$1"${version}"`);
         assert.notEqual(changed, original, 'update the fault injection when the public API changes');
         replaceVersion(changed);
         rejectVersion('mismatch', version);
