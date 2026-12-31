@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, unlinkSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, readFileSync, writeFileSync, unlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -77,18 +77,34 @@ test('packed adapter installs outside checkout and runs under plain Node', async
         DSH_VERSION_REJECTION: mode, DSH_REJECTED_API: version },
     });
     // Deliberate fault in this disposable installed artifact, not a mock guard.
-    // Replace the file to avoid modifying any package-manager hardlinked cache.
-    const versionFile = join(installedEngine, 'src/host/api-version.ts');
-    const original = readFileSync(versionFile, 'utf8');
-    const replaceVersion = (value: string) => { unlinkSync(versionFile); writeFileSync(versionFile, value); };
+    // Replace the files to avoid modifying any package-manager hardlinked cache.
+    // The engine serves /host from source or from a prebuilt bundle, so patch
+    // every file declaring the version instead of one fixed path.
+    const versionDeclaration = /\bADAPTER_API_VERSION\w* = "0\.1\.0"/;
+    const originals = new Map<string, string>();
+    const collect = (directory: string) => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const path = join(directory, entry.name);
+        if (entry.isDirectory()) { if (entry.name !== 'node_modules') collect(path); continue; }
+        if (!/\.[cm]?[jt]s$/.test(entry.name)) continue;
+        const text = readFileSync(path, 'utf8');
+        if (versionDeclaration.test(text)) originals.set(path, text);
+      }
+    };
+    collect(installedEngine);
+    assert.ok(originals.size > 0, 'the installed engine must declare the adapter API version');
+    const replaceVersion = (value: string) => {
+      for (const [file, original] of originals) {
+        unlinkSync(file);
+        writeFileSync(file, original.replace(versionDeclaration, (match) => match.replace('"0.1.0"', `"${value}"`)));
+      }
+    };
     try {
       for (const version of ['0.0.9', '0.1.1', '0.2.0']) {
-        const changed = original.replace('ADAPTER_API_VERSION = "0.1.0"', `ADAPTER_API_VERSION = "${version}"`);
-        assert.notEqual(changed, original, 'update the fault injection when the public API changes');
-        replaceVersion(changed);
+        replaceVersion(version);
         rejectVersion('mismatch', version);
       }
-    } finally { replaceVersion(original); }
+    } finally { replaceVersion('0.1.0'); }
 
     // Exercise an actual older registry artifact that lacks /host.
     // No dependency-tree or manifest imitation of this failure.
