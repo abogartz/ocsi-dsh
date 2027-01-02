@@ -280,6 +280,23 @@ try {
       assert.ok(provider.requests.at(-1)!.messages.some(m => m.role === 'system' && JSON.stringify(m).includes(fact)));
       await readerFiber.dispose();
 
+      // Profile values arrive untyped. A malformed switch must not arm the
+      // provider, even on a verified CLI with a working capture model.
+      for (const [index, autoCapture] of ['false', 'true', null, 1, opaque].entries()) {
+        const invalid = ctx.plugin(plugin, { options: { autoCapture } });
+        await invalid;
+        const id = 'invalid-switch-' + index;
+        const { agent } = await send(id);
+        const status = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [
+          { type: 'tool-call', id: ToolCallId('status'), name: 'memory_status', arguments: '{}' },
+        ] });
+        assert.match(JSON.stringify(status), /DISABLED by configuration.*autoCapture must be boolean/);
+        assert.ok(!JSON.stringify(status).includes(opaque));
+        assert.ok((await recall(agent)).includes(fact));
+        await invalid.dispose();
+        assert.equal(provider.requests.filter(r => r.sessionId === id && r.purpose === 'osi-memory-capture').length, 0);
+      }
+
       const override = ctx.plugin(plugin, { directory: project, options: {
         captureModel: 'lightweight/cheap-model',
         captureOptions: { 'lightweight/cheap-model': { temperature: 0.7 } },

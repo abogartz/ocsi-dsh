@@ -96,7 +96,8 @@ try {
           models: [{ id: 'scripted', contextWindow: 262144, maxTokens: 4096 }] } } } },
         { id: 'agent-default-model', config: { provider: 'profile-test', model: 'scripted' } },
         { id: 'osi-memory', config: { options: {
-          autoCapture: ['capture', 'shutdown', 'opt-out'].includes(scenario),
+          // Exercise a quoted YAML boolean while still requiring injection and manual recall.
+          autoCapture: scenario === 'recall' ? 'false' : ['capture', 'shutdown', 'opt-out'].includes(scenario),
           captureOptions: { 'profile-test/scripted': { temperature: 0.35 } },
         } } },
         ...(mode === 'ptc' ? [{ id: `${executor}-native`, disabled: true }, { id: `${executor}-ptc`, disabled: false },
@@ -162,8 +163,8 @@ try {
         assert.match(readFileSync(records, 'utf8'), /capture_cancelled/);
         assert.match(readRows(evidence), /reason=host_shutdown/);
       }
-      if (scenario === 'opt-out') {
-        assert.ok(!readFileSync(records, 'utf8').includes('capture_started'), 'the documented opt-out must suppress capture');
+      if (scenario === 'opt-out' || scenario === 'recall') {
+        assert.ok(!readFileSync(records, 'utf8').includes('capture_started'), `${mode}/${scenario} must suppress capture`);
       }
       console.log(`PASS full CLI ${mode}/${scenario}`);
     }

@@ -47,12 +47,12 @@ export function apply(ctx, config) {
       return;
     }
     if (request.purpose === 'osi-memory-capture') {
+      record('capture_started');
       assert.equal(request.temperature, 0.35);
       assert.equal(request.tools, undefined);
       assert.equal(request.system, undefined);
       assert.equal(request.messages.length, 1);
       assert.equal(request.messages[0].role, 'user');
-      record('capture_started');
       if (config.scenario === 'shutdown') {
         await new Promise(resolve => {
           if (request.signal.aborted) resolve();

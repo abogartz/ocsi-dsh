@@ -43,7 +43,11 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   let capture: Awaited<ReturnType<typeof createCapture>> | undefined;
   let unverified = false;
   const hasCompaction = ctx.get('compaction') !== undefined;
-  if (config.options?.autoCapture !== false) {
+  const autoCapture = config.options?.autoCapture;
+  const invalidSwitch = autoCapture !== undefined && typeof autoCapture !== 'boolean';
+  if (invalidSwitch) {
+    console.warn('[ocsi-dsh] Automatic capture disabled because autoCapture must be boolean. Use unquoted true or false.');
+  } else if (autoCapture !== false) {
     const lifetime = await installedLifetime().catch(() => undefined);
     if (lifetime) {
       capture = await createCapture(ctx, lifetime,
@@ -62,7 +66,9 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     ? 'dsh automatic capture: enabled for eligible completed turns (verified launcher; engine gates apply).'
     : unverified
       ? 'dsh automatic capture: DISABLED — unverified host lifetime. Use the pinned standard CLI; manual tools and context remain available.'
-      : 'dsh automatic capture: DISABLED by configuration (autoCapture: false).';
+      : invalidSwitch
+        ? 'dsh automatic capture: DISABLED by configuration (autoCapture must be boolean).'
+        : 'dsh automatic capture: DISABLED by configuration (autoCapture: false).';
   const host: MemoryHost = {
     apiVersion: EXPECTED_API_VERSION,
     harness: 'dsh',
@@ -187,7 +193,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
       ...(unverified ? { captureDisabledReason: 'unverified_host_lifetime' as const } : {}) },
   };
   const runtime = await engine.setupMemory(host, {
-    options: { ...config.options, autoCapture: capture !== undefined && config.options?.autoCapture !== false },
+    options: { ...config.options, autoCapture: capture !== undefined },
   }).catch(error => { capture?.stop(); throw error; });
   try {
     ctx.effect(() => () => runtime.dispose());

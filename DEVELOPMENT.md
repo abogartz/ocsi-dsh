@@ -222,6 +222,8 @@ scripted responses at the native LLM waterfall and asserts outgoing requests.
 No launch-provenance override is used. Native and PTC scenarios cover a real read,
 automatic persistence, restart with first-request context, real `memory_recall`
 dispatch, foreign-project isolation and cancellation of in-flight capture on exit.
+The recall run uses the string `"false"` for `autoCapture` and checks that
+the provider receives no extraction request while manual recall still works.
 It also runs two `/compact` commands in both executor modes with the real native
 backend. Tests assert a trailing scoped anchor, unchanged system prefix and tool
 schemas, successful retry after a scripted summary failure, no completion receipt

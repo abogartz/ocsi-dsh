@@ -67,8 +67,9 @@ The adapter row accepts the engine's options under `config.options`:
 Use a provider/model already configured in dsh; authentication stays with dsh.
 Omit `captureModel` to use the model recorded for the captured turn. Set
 `autoCapture: false` to disable extraction while keeping manual tools and
-recall. Call the native `memory_status` tool to check capture availability in
-a running session.
+recall. Use an unquoted YAML boolean. A non-boolean value, including
+`"false"` or `"true"`, disables capture with a startup warning. Call the
+native `memory_status` tool to check capture availability in a running session.
 
 ### Per-model capture settings
 

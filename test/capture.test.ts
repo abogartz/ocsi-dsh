@@ -20,6 +20,7 @@ test('native capture: settled turn, model route, persistence, isolation, failure
       });
       assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
       assert.ok(!(result.stdout + result.stderr).includes('xQ9m2Nv7La4Tz8Rw6Bc3Yp5Ds1Hk0UeF'));
+      if (name === 'normal') assert.equal((result.stderr.match(/autoCapture must be boolean/g) ?? []).length, 5);
     };
     run('normal');
     run('startup-disposal', { DSH_CAPTURE_STARTUP_DISPOSAL_TEST: '1' });
