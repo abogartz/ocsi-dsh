@@ -19,7 +19,7 @@ Two host changes since `0.2.2-rc.5` needed adapter changes:
   one `osi-memory` section, which is empty when there is nothing to deliver.
 - Every dsh build renames and rebuilds the launcher files. See `src/lifetime.ts` below.
 
-The memory engine pin is the published npm package `opencode-self-improvement@0.59.37`;
+The memory engine pin is the published npm package `opencode-self-improvement@0.59.38`;
 the pin line began at `0.42.0`, which includes the experimental public API and the
 Node-only consumer fix for
 [upstream #623](https://github.com/abogartz/opencode-self-improvement/issues/623).

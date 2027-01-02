@@ -31,7 +31,7 @@ Replace `work` in both commands with the name of the dsh profile you use.
 Install the adapter and its exact engine peer together, then check the profile:
 
 ```sh
-dsh plugin --profile work add --ignore-scripts opencode-self-improvement@0.59.37 ocsi-dsh
+dsh plugin --profile work add --ignore-scripts opencode-self-improvement@0.59.38 ocsi-dsh
 dsh --profile work --dump-config
 ```
 
@@ -111,7 +111,7 @@ original directory cannot write project memory.
 | --- | --- |
 | dsh and its SDK packages | `0.4.0-rc.2`; supported from `0.2.2-rc.5` up to, not including, `0.5.0` |
 | Cordis | `4.3.0` |
-| Engine | npm `opencode-self-improvement@0.59.37` |
+| Engine | npm `opencode-self-improvement@0.59.38` |
 | Adapter API | exact `0.1.0` |
 | Node | adapter requires `>=24.9.0`, dsh 0.3 and later `^24.22.3` or `>=26.13.1`; tested with `24.24.0` |
 
